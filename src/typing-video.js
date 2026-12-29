@@ -166,7 +166,8 @@ const ROWS = [
 const SFX_SR = 48000;
 const SFX_VARIANTS = 8;
 
-// 苹果 iOS 键盘风格：柔和的“咚/嗒”——中低频主体 + 轻微下滑音高 + 低通后的短噪声，不刺耳
+// 苹果 iOS 键盘风格：柔和、偏暖的“咚/嗒”——中低频主体 + 平滑起音 + 很轻的低通噪声，
+// 整体再过一次低通，几乎不含 2kHz 以上成分（频谱重心约 380Hz），听起来闷而不刺耳
 function synthClickApple(seed, opt) {
   let x = seed >>> 0;
   const rng = () => {
@@ -174,36 +175,46 @@ function synthClickApple(seed, opt) {
     return x / 4294967296;
   };
   const pitch = (opt && opt.pitch) || 1;
-  const f1 = (540 + rng() * 70) * pitch;   // 主音（“咚”）
-  const f2 = (1200 + rng() * 160) * pitch; // 泛音（很轻）
-  const lpF = 3200 + rng() * 400;          // 噪声低通截止，压掉尖锐的高频
-  const len = Math.round(SFX_SR * 0.08);
+  const f1 = (330 + rng() * 40) * pitch;   // 主音（“咚”）
+  const f2 = (720 + rng() * 80) * pitch;   // 泛音（很轻，只提供一点轮廓）
+  const lpF = 1600 + rng() * 150;          // 噪声低通截止：只留一点“嗒”的起音
+  const len = Math.round(SFX_SR * 0.09);
   const out = new Float32Array(len);
   const aLp = 1 - Math.exp((-2 * Math.PI * lpF) / SFX_SR);
-  const aHp = 1 - Math.exp((-2 * Math.PI * 750) / SFX_SR);
-  const att = Math.round(SFX_SR * 0.0016);
-  let lp = 0, hp = 0, peak = 0;
+  const aHp = 1 - Math.exp((-2 * Math.PI * 150) / SFX_SR);
+  const att = Math.round(SFX_SR * 0.0022);
+  let lp = 0, hp = 0;
   for (let i = 0; i < len; i++) {
     const t = i / SFX_SR;
     const n = rng() * 2 - 1;
     lp += aLp * (n - lp);
     hp += aHp * (lp - hp);
-    const noise = (lp - hp) * Math.exp(-t / 0.0034);
-    // 音高从略高快速滑落，形成“按下去”的手感
-    const glide = 1 + 0.16 * Math.exp(-t / 0.008);
+    const noise = (lp - hp) * Math.exp(-t / 0.005);
+    // 音高从略高平滑滑落，形成“按下去”的手感
+    const glide = 1 + 0.1 * Math.exp(-t / 0.012);
     const body =
-      Math.sin(2 * Math.PI * f1 * glide * t) * Math.exp(-t / 0.0155) * 0.82 +
-      Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.0075) * 0.2;
-    const a = i < att ? i / att : 1;
-    const v = (body + noise * 1.35) * a;
-    out[i] = v;
-    const av = Math.abs(v);
+      Math.sin(2 * Math.PI * f1 * glide * t) * Math.exp(-t / 0.022) * 0.95 +
+      Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.01) * 0.26;
+    // 半余弦平滑起音，避免硬“咔”声
+    const a = i < att ? 0.5 - 0.5 * Math.cos((Math.PI * i) / att) : 1;
+    out[i] = (body + noise * 0.45) * a;
+  }
+  // 输出端整体再低通一次，抹平毛刺
+  const aOut = 1 - Math.exp((-2 * Math.PI * 2200) / SFX_SR);
+  let y = 0;
+  for (let i = 0; i < len; i++) {
+    y += aOut * (out[i] - y);
+    out[i] = y;
+  }
+  // 末尾淡出，避免截断声
+  const fade = Math.round(SFX_SR * 0.015);
+  for (let i = 0; i < fade; i++) out[len - 1 - i] *= i / fade;
+  let peak = 0;
+  for (let i = 0; i < len; i++) {
+    const av = Math.abs(out[i]);
     if (av > peak) peak = av;
   }
-  // 末尾淡出，避免截断产生“咔”声
-  const fade = Math.round(SFX_SR * 0.012);
-  for (let i = 0; i < fade; i++) out[len - 1 - i] *= i / fade;
-  const norm = peak > 0 ? 0.72 / peak : 0;
+  const norm = peak > 0 ? 0.55 / peak : 0;
   for (let i = 0; i < len; i++) out[i] *= norm;
   return out;
 }
@@ -277,7 +288,7 @@ function renderSfxPcm(keys, totalMs, style) {
     if (!ev || ev.t0 == null) continue;
     const clip = sfxVariantFor(ev, i, style);
     const off = Math.round((ev.t0 / 1000) * SFX_SR);
-    const g = ev.key === 'space' ? 0.9 : 0.8;
+    const g = ev.key === 'space' ? 0.8 : 0.7;
     for (let j = 0; j < clip.length; j++) {
       const k = off + j;
       if (k >= n) break;
@@ -301,7 +312,7 @@ function getAudioCtx(style) {
     try {
       ctx.audio = new AC();
       ctx.audioMaster = ctx.audio.createGain();
-      ctx.audioMaster.gain.value = 0.9;
+      ctx.audioMaster.gain.value = 0.8;
       ctx.audioMaster.connect(ctx.audio.destination);
       ctx.audioBufs = {};
     } catch (e) {
@@ -339,7 +350,7 @@ function playKeySound(ev, idx, style) {
     const src = ac.createBufferSource();
     src.buffer = b;
     const g = ac.createGain();
-    g.gain.value = ev.key === 'space' ? 1 : 0.85;
+    g.gain.value = ev.key === 'space' ? 0.95 : 0.8;
     src.connect(g);
     g.connect(ctx.audioMaster);
     src.start();
