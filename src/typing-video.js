@@ -19,6 +19,17 @@ const PHONE_H = 2436;
 const INPUT_H = 167;   // 输入栏高度
 const KB_OPEN = 840;   // 键盘完全展开高度（含候选栏 132 + 按键 606 + 底部 102）
 const KB_CLOSED = 102; // 键盘收起时只露出底部 home 条
+const PANEL_H = 840;   // “+” 功能面板高度（与键盘同高）
+
+/* 相册里内置的示例照片（对话里出现的图片会排在最前面） */
+const GAL_SAMPLES = [
+  'static/app/images/album/album-coffee.jpg',
+  'static/app/images/album/album-cat.jpg',
+  'static/app/images/album/album-city.jpg',
+  'static/app/images/album/album-hotpot.jpg',
+  'static/app/images/album/album-sakura.jpg',
+  'static/app/images/album/album-cake.jpg'
+];
 
 /* ---------------- 拼音 / 候选词 ---------------- */
 const REV = {};
@@ -168,6 +179,7 @@ const ctx = {
 function buildTimeline(srcDialogs, opts) {
   const mode = opts && opts.mode === 'char' ? 'char' : 'word';
   const speed = opts && +opts.speed > 0 ? +opts.speed : 1;
+  const imgZoom = !(opts && opts.imgZoom === false);
   const k = 1 / speed;
   // 打字节奏按倍速缩放（带下限，避免高倍速下按键在视频里一闪而过）
   const dur = (ms, min) => Math.max(min || 0, Math.round(ms * k));
@@ -180,17 +192,121 @@ function buildTimeline(srcDialogs, opts) {
   const candss = [];  // {t,v:[...]}
   const viss = [];    // {t,v:count}
   const sends = [];   // {t0,t1}
+  const panels = [];  // 功能面板开合 {t0,t1,from,to}
+  const plusP = [];   // “+” / “相册”图标按压 {t0,t1,k}
+  const gals = [];    // 相册层开合 {t0,t1,from,to}
+  const galSels = []; // 相册选中格 {t,v}
+  const galTaps = []; // 相册格子按压 {t0,t1,idx}
+  const galSends = [];// 相册右上“发送”按压 {t0,t1}
+  const views = [];   // 大图查看层开合 {t0,t1,from,to}
+  const viewImgs = [];// 大图查看的图片 {t,v}
+  const viewBacks = [];// 大图“返回”按压 {t0,t1}
+  const imgTaps = []; // 对方图片气泡按压 {t0,t1,idx}
   let t = dur(500, 200);
   let kb = 0;
+  let panel = 0;
+  let gal = 0;
+  let viewer = 0;
   const push = (arr, tt, v) => arr.push({ t: tt, v });
+
+  // 相册内容：对话里出现过的图片（去重，排最前）+ 内置示例照片补足
+  const galItems = [];
+  for (let i = 0; i < src.length; i++) {
+    const im = src[i] && src[i].type === 'image' && src[i].image;
+    if (im && !galItems.includes(im)) galItems.push(im);
+  }
+  const galNeed = Math.max(8, galItems.length);
+  for (let i = 0; i < GAL_SAMPLES.length && galItems.length < galNeed; i++) {
+    if (!galItems.includes(GAL_SAMPLES[i])) galItems.push(GAL_SAMPLES[i]);
+  }
+  if (galItems.length > 12) galItems.length = 12;
+  const galIndexOf = (im) => {
+    let idx = galItems.indexOf(im);
+    if (idx < 0) {
+      // 对话里图片超过 12 张时，用当前这张替换最后一格，保证能选中
+      galItems[galItems.length - 1] = im;
+      idx = galItems.length - 1;
+    }
+    return idx;
+  };
 
   for (let i = 0; i < src.length; i++) {
     const d = src[i];
     const isMeText = d && d.type === 'text' && !!d.is_me;
+    const isImage = !!(d && d.type === 'image' && d.image);
+
+    // ---- 我发送图片：点“+” → 功能面板上滑 → 点“相册” → 相册滑入 → 点选图片
+    //      → 点“发送” → 相册滑出 / 面板收起 → 图片气泡出现 ----
+    if (isImage && d.is_me) {
+      if (kb > 0) {
+        // 键盘还开着的话先收起，再点“+”
+        t += dur(160, 80);
+        const hm0 = dur(220, 120);
+        kbSegs.push({ t0: t, t1: t + hm0, from: kb, to: 0 });
+        kb = 0;
+        t += hm0 + dur(240, 120);
+      }
+      const gi = galIndexOf(d.image);
+      // 1) 点“+”
+      t += dur(260, 120);
+      plusP.push({ t0: t, t1: t + dur(110, 70), k: 'plus' });
+      t += dur(110, 70);
+      // 2) 功能面板上滑
+      const pIn = dur(260, 150);
+      panels.push({ t0: t, t1: t + pIn, from: 0, to: 1 });
+      panel = 1;
+      t += pIn + dur(380, 160);
+      // 3) 点“相册”图标
+      plusP.push({ t0: t, t1: t + dur(120, 70), k: 'album' });
+      t += dur(120, 70);
+      // 4) 相册层滑入
+      const gIn = dur(280, 160);
+      gals.push({ t0: t, t1: t + gIn, from: 0, to: 1 });
+      gal = 1;
+      t += gIn + dur(480, 200);
+      // 5) 点选目标图片（按下即出现选中标记）
+      galTaps.push({ t0: t, t1: t + dur(130, 70), idx: gi });
+      push(galSels, t + dur(70, 40), gi);
+      t += dur(130, 70) + dur(430, 180);
+      // 6) 点“发送”
+      galSends.push({ t0: t, t1: t + dur(120, 70) });
+      t += dur(120, 70);
+      // 7) 相册滑出、面板收起，同时图片气泡出现
+      const gOut = dur(240, 140);
+      gals.push({ t0: t, t1: t + gOut, from: 1, to: 0 });
+      gal = 0;
+      t += Math.round(gOut * 0.55);
+      push(viss, t, i + 1);
+      push(galSels, t, -1);
+      const pOut = dur(220, 130);
+      panels.push({ t0: t, t1: t + pOut, from: 1, to: 0 });
+      panel = 0;
+      t += pOut + dur(420, 180);
+      continue;
+    }
+
     if (!isMeText) {
       // 对方消息 / 时间 / 语音 / 红包 / 转账 / 图片：直接出现
       t += dur(420, 180);
       push(viss, t, i + 1);
+      // 对方图片：按选项模拟“点击图片 → 查看大图 → 点返回”
+      if (isImage && imgZoom) {
+        t += dur(560, 220);
+        imgTaps.push({ t0: t, t1: t + dur(140, 80), idx: i });
+        t += dur(140, 80);
+        const vIn = dur(260, 150);
+        push(viewImgs, t, d.image);
+        views.push({ t0: t, t1: t + vIn, from: 0, to: 1 });
+        viewer = 1;
+        t += vIn + dur(1400, 650);
+        viewBacks.push({ t0: t, t1: t + dur(120, 70) });
+        t += dur(120, 70);
+        const vOut = dur(240, 140);
+        views.push({ t0: t, t1: t + vOut, from: 1, to: 0 });
+        viewer = 0;
+        t += vOut + dur(380, 160);
+        push(viewImgs, t, '');
+      }
       continue;
     }
 
@@ -268,10 +384,11 @@ function buildTimeline(srcDialogs, opts) {
 
   const total = t + dur(300, 150);
 
-  function kbAt(tt) {
+  // 分段动画求值（缓出）：0..1 的开合、键盘高度等都用它
+  function animAt(segs, tt) {
     let v = 0;
-    for (let i = 0; i < kbSegs.length; i++) {
-      const seg = kbSegs[i];
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
       if (tt >= seg.t1) {
         v = seg.to;
         continue;
@@ -284,6 +401,14 @@ function buildTimeline(srcDialogs, opts) {
       break;
     }
     return v;
+  }
+
+  function hitAt(arr, tt) {
+    for (let i = 0; i < arr.length; i++) {
+      if (tt >= arr[i].t0 && tt < arr[i].t1) return arr[i];
+      if (arr[i].t0 > tt) break;
+    }
+    return null;
   }
 
   function lastLE(arr, tt) {
@@ -301,44 +426,51 @@ function buildTimeline(srcDialogs, opts) {
   }
 
   function stateAt(tt) {
-    const kbv = kbAt(tt);
-    let pressed = null;
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      if (tt >= k.t0 && tt < k.t1) {
-        pressed = k.key;
-        break;
-      }
-      if (k.t0 > tt) break;
-    }
-    let sendPressed = false;
-    for (let i = 0; i < sends.length; i++) {
-      if (tt >= sends[i].t0 && tt < sends[i].t1) {
-        sendPressed = true;
-        break;
-      }
-    }
+    const kbv = animAt(kbSegs, tt);
+    const kHit = hitAt(keys, tt);
+    const sHit = hitAt(sends, tt);
     const ii = lastLE(inputs, tt);
     const ci = lastLE(comps, tt);
     const di = lastLE(candss, tt);
     const vi = lastLE(viss, tt);
+    const gsi = lastLE(galSels, tt);
+    const vim = lastLE(viewImgs, tt);
+    const gHit = hitAt(galTaps, tt);
+    const tHit = hitAt(imgTaps, tt);
+    const plusHit = hitAt(plusP, tt);
     return {
       t: tt,
       kb: kbv,
-      pressed: pressed,
-      sendPressed: sendPressed,
+      pressed: kHit ? kHit.key : null,
+      sendPressed: !!sHit,
       input: ii >= 0 ? inputs[ii].v : '',
       comp: ci >= 0 ? comps[ci].v : '',
       cands: di >= 0 ? candss[di].v : [],
-      visible: vi >= 0 ? viss[vi].v : 0
+      visible: vi >= 0 ? viss[vi].v : 0,
+      panel: animAt(panels, tt),
+      plusPressed: plusHit ? plusHit.k : '',
+      gal: animAt(gals, tt),
+      galItems: galItems,
+      galSel: gsi >= 0 ? galSels[gsi].v : -1,
+      galPressed: !!gHit,
+      galTapIdx: gHit ? gHit.idx : -1,
+      galSendPressed: !!hitAt(galSends, tt),
+      viewer: animAt(views, tt),
+      viewerImg: vim >= 0 ? viewImgs[vim].v : '',
+      viewBackPressed: !!hitAt(viewBacks, tt),
+      imgTap: tHit ? tHit.idx : -1
     };
   }
 
-  return { src: src, total: total, stateAt: stateAt };
+  return { src: src, total: total, stateAt: stateAt, galItems: galItems };
 }
 
 function idleState() {
-  return { t: 0, kb: 0, pressed: null, sendPressed: false, input: '', comp: '', cands: [], visible: null };
+  return {
+    t: 0, kb: 0, pressed: null, sendPressed: false, input: '', comp: '', cands: [], visible: null,
+    panel: 0, plusPressed: '', gal: 0, galItems: [], galSel: -1, galPressed: false, galTapIdx: -1,
+    galSendPressed: false, viewer: 0, viewerImg: '', viewBackPressed: false, imgTap: -1
+  };
 }
 
 /* =====================================================================
@@ -348,11 +480,16 @@ async function applyState(st) {
   const els = ctx.els;
   const last = ctx.last;
 
-  // ---- 键盘高度 / 聊天区底部
+  // ---- 键盘高度 / 功能面板 / 聊天区底部
   const kbH = KB_CLOSED + (KB_OPEN - KB_CLOSED) * st.kb;
+  const panelV = st.panel || 0;
+  const regionH = Math.max(kbH, PANEL_H * panelV);
   els.kb.style.height = kbH.toFixed(2) + 'px';
   els.kb.classList.toggle('closed', st.kb < 0.005);
-  els.body.style.bottom = (INPUT_H + kbH).toFixed(2) + 'px';
+  els.bar.style.paddingBottom = Math.max(0, regionH - kbH).toFixed(2) + 'px';
+  els.panel.style.transform = 'translateY(' + ((1 - panelV) * PANEL_H).toFixed(2) + 'px)';
+  els.panel.style.visibility = panelV > 0.001 ? 'visible' : 'hidden';
+  els.body.style.bottom = (INPUT_H + regionH).toFixed(2) + 'px';
 
   // ---- 输入框文字
   if (last.input !== st.input) {
@@ -439,7 +576,117 @@ async function applyState(st) {
     await new Promise((r) => ctx.vm.$nextTick(r));
   }
 
+  // ---- “+ / 相册”图标按压态
+  if (last.plusPressed !== st.plusPressed) {
+    last.plusPressed = st.plusPressed;
+    els.more.classList.toggle('pressed', st.plusPressed === 'plus');
+    els.albumItem.classList.toggle('pressed', st.plusPressed === 'album');
+  }
+
+  // ---- 相册网格（图片列表变化时重建）
+  const gkey = st.galItems.join('|');
+  if (last.galKey !== gkey) {
+    last.galKey = gkey;
+    last.galCells = [];
+    els.galGrid.innerHTML = '';
+    for (let i = 0; i < st.galItems.length; i++) {
+      const cell = h('div', 'wx-tv-gal-cell');
+      const im = h('img');
+      im.src = st.galItems[i];
+      cell.appendChild(im);
+      cell.appendChild(h('i', 'wx-tv-gal-check', '✓'));
+      els.galGrid.appendChild(cell);
+      last.galCells.push(cell);
+    }
+    last.selKey = null;
+  }
+  if (last.gal !== st.gal) {
+    last.gal = st.gal;
+    els.gallery.style.transform = 'translateY(' + ((1 - st.gal) * 100).toFixed(3) + '%)';
+    els.gallery.style.visibility = st.gal > 0.001 ? 'visible' : 'hidden';
+  }
+  const selKey = st.galSel + '|' + (st.galPressed ? 1 : 0) + '|' + st.galTapIdx;
+  if (last.selKey !== selKey) {
+    last.selKey = selKey;
+    const cells = last.galCells || [];
+    for (let i = 0; i < cells.length; i++) {
+      cells[i].classList.toggle('selected', i === st.galSel);
+      cells[i].classList.toggle('pressed', st.galPressed && i === st.galTapIdx);
+    }
+    els.galSend.classList.toggle('ready', st.galSel >= 0);
+    els.galSend.textContent = st.galSel >= 0 ? '发送(1)' : '发送';
+  }
+  if (last.galSendPressed !== st.galSendPressed) {
+    last.galSendPressed = st.galSendPressed;
+    els.galSend.classList.toggle('pressed', st.galSendPressed);
+  }
+
+  // ---- 大图查看层
+  if (last.viewerImg !== st.viewerImg) {
+    last.viewerImg = st.viewerImg;
+    if (st.viewerImg) {
+      els.viewImg.src = st.viewerImg;
+      await waitImage(els.viewImg);
+    } else {
+      els.viewImg.removeAttribute('src');
+    }
+  }
+  if (last.viewer !== st.viewer) {
+    last.viewer = st.viewer;
+    els.viewer.style.opacity = st.viewer.toFixed(3);
+    els.viewer.style.visibility = st.viewer > 0.001 ? 'visible' : 'hidden';
+  }
+  if (last.viewBackPressed !== st.viewBackPressed) {
+    last.viewBackPressed = st.viewBackPressed;
+    els.viewBack.classList.toggle('pressed', st.viewBackPressed);
+  }
+
+  // ---- 被点击的图片气泡（按压变暗）
+  if (last.imgTap !== st.imgTap) {
+    last.imgTap = st.imgTap;
+    if (last.imgTapEl) {
+      last.imgTapEl.classList.remove('wx-tv-tap');
+      last.imgTapEl = null;
+    }
+    if (st.imgTap >= 0 && ctx.timeline) {
+      const boxes = els.body.querySelectorAll('.wechat-dialog-image');
+      let k = -1;
+      for (let i = 0; i < ctx.timeline.src.length; i++) {
+        if (ctx.timeline.src[i].type !== 'image') continue;
+        k++;
+        if (i === st.imgTap) {
+          if (boxes[k]) {
+            boxes[k].classList.add('wx-tv-tap');
+            last.imgTapEl = boxes[k];
+          }
+          break;
+        }
+      }
+    }
+  }
+
   els.body.scrollTop = els.body.scrollHeight;
+}
+
+function waitImage(img) {
+  return new Promise((resolve) => {
+    if (img.complete && img.naturalWidth > 0) {
+      resolve();
+      return;
+    }
+    let done = false;
+    const fin = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(tm);
+      img.removeEventListener('load', fin);
+      img.removeEventListener('error', fin);
+      resolve();
+    };
+    const tm = setTimeout(fin, 1500);
+    img.addEventListener('load', fin);
+    img.addEventListener('error', fin);
+  });
 }
 
 /* =====================================================================
@@ -522,8 +769,73 @@ function buildLayer() {
   bar.appendChild(kb);
   layer.appendChild(bar);
 
+  // ---------- “+” 功能面板 ----------
+  const panel = h('div', 'wx-tv-pluspanel');
+  const plusGrid = h('div', 'wx-tv-plusgrid');
+  const PLUS_ITEMS = [
+    { k: 'album', emoji: '🖼️', label: '相册' },
+    { k: 'camera', emoji: '📷', label: '拍摄' },
+    { k: 'video', emoji: '📹', label: '视频通话' },
+    { k: 'location', emoji: '📍', label: '位置' },
+    { k: 'redpacket', emoji: '🧧', label: '红包' },
+    { k: 'transfer', emoji: '💸', label: '转账' },
+    { k: 'voice', emoji: '🎤', label: '语音输入' },
+    { k: 'fav', emoji: '⭐', label: '我的收藏' }
+  ];
+  let albumItem = null;
+  PLUS_ITEMS.forEach((it) => {
+    const cell = h('div', 'wx-tv-plusitem');
+    cell.setAttribute('data-k', it.k);
+    cell.appendChild(h('div', 'wx-tv-plusicon', it.emoji));
+    cell.appendChild(h('div', 'wx-tv-pluslabel', it.label));
+    plusGrid.appendChild(cell);
+    if (it.k === 'album') albumItem = cell;
+  });
+  panel.appendChild(plusGrid);
+  const pPHome = h('div', 'wx-tv-plus-home');
+  pPHome.appendChild(h('i'));
+  panel.appendChild(pPHome);
+  layer.appendChild(panel);
+
+  // ---------- 相册 ----------
+  const gallery = h('div', 'wx-tv-gallery');
+  const galTop = h('div', 'wx-tv-gal-top');
+  const galCancel = h('div', 'wx-tv-gal-cancel', '取消');
+  const galTitle = h('div', 'wx-tv-gal-title', '相册');
+  const galSend = h('div', 'wx-tv-gal-send', '发送');
+  galTop.appendChild(galCancel);
+  galTop.appendChild(galTitle);
+  galTop.appendChild(galSend);
+  const galGrid = h('div', 'wx-tv-gal-grid');
+  const galHome = h('div', 'wx-tv-home wx-tv-gal-home');
+  galHome.appendChild(h('i'));
+  gallery.appendChild(galTop);
+  gallery.appendChild(galGrid);
+  gallery.appendChild(galHome);
+  layer.appendChild(gallery);
+
+  // ---------- 大图查看 ----------
+  const viewer = h('div', 'wx-tv-viewer');
+  const viewTop = h('div', 'wx-tv-view-top');
+  const viewBack = h('div', 'wx-tv-view-back');
+  viewBack.appendChild(h('span', 'wx-tv-view-arrow', '‹'));
+  viewBack.appendChild(h('span', 'wx-tv-view-backtxt', '返回'));
+  const viewMore = h('div', 'wx-tv-view-more', '···');
+  viewTop.appendChild(viewBack);
+  viewTop.appendChild(viewMore);
+  const viewBody = h('div', 'wx-tv-view-body');
+  const viewImg = h('img', 'wx-tv-view-img');
+  viewBody.appendChild(viewImg);
+  const viewHome = h('div', 'wx-tv-home wx-tv-view-home');
+  viewHome.appendChild(h('i'));
+  viewer.appendChild(viewTop);
+  viewer.appendChild(viewBody);
+  viewer.appendChild(viewHome);
+  layer.appendChild(viewer);
+
   ctx.els = {
     layer: layer,
+    bar: bar,
     kb: kb,
     kbInner: kbInner,
     body: ctx.phone.querySelector('.phone-body'),
@@ -537,7 +849,15 @@ function buildLayer() {
     pinyin: py,
     cands: cands,
     popup: popup,
-    keyMap: keyMap
+    keyMap: keyMap,
+    panel: panel,
+    albumItem: albumItem,
+    gallery: gallery,
+    galGrid: galGrid,
+    galSend: galSend,
+    viewer: viewer,
+    viewImg: viewImg,
+    viewBack: viewBack
   };
 }
 
@@ -551,9 +871,11 @@ function byId(id) {
 function getOptions() {
   const m = byId('wxTvMode');
   const sp = byId('wxTvSpeed');
+  const iz = byId('wxTvImgZoom');
   return {
     mode: m ? m.value : 'word',
-    speed: sp ? parseFloat(sp.value) || 1 : 1
+    speed: sp ? parseFloat(sp.value) || 1 : 1,
+    imgZoom: iz ? iz.value !== '0' : true
   };
 }
 
@@ -850,4 +1172,4 @@ if (document.readyState === 'loading') {
   setTimeout(boot, 80);
 }
 
-export { buildTimeline, applyState, runPreview, runExport, ctx as _ctx };
+export { buildTimeline, applyState, runPreview, runExport, capturePhone as _capturePhone, ctx as _ctx };

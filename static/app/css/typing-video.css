@@ -11,6 +11,7 @@
     height: 100%;
     z-index: 100000;
     display: none;
+    overflow: hidden;
     pointer-events: none;
     font-family: 'SF Pro', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -32,6 +33,7 @@
     width: 100%;
     display: flex;
     flex-direction: column;
+    z-index: 10;
 }
 
 /* ---------------- 输入栏 ---------------- */
@@ -319,6 +321,309 @@
     border-left: 14px solid transparent;
     border-right: 14px solid transparent;
     border-top: 18px solid #fff;
+}
+
+/* =====================================================================
+   “+” 功能面板 / 相册 / 大图查看
+   ===================================================================== */
+.wx-tv-inputbar .wechat-more-icon.pressed {
+    opacity: .45;
+}
+
+.wx-tv-pluspanel {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 840px;
+    z-index: 30;
+    background: #f2f2f2;
+    visibility: hidden;
+    box-sizing: border-box;
+    padding-top: 78px;
+    transform: translateY(840px);
+}
+
+.wx-tv-plusgrid {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.wx-tv-plusitem {
+    width: 25%;
+    height: 320px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    box-sizing: border-box;
+}
+
+.wx-tv-plusicon {
+    width: 132px;
+    height: 132px;
+    border-radius: 34px;
+    background: #fff;
+    border-bottom: 5px solid #d5d8de;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 76px;
+    line-height: 1;
+    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+
+.wx-tv-pluslabel {
+    margin-top: 20px;
+    font-size: 33px;
+    color: #444;
+    line-height: 1.2;
+}
+
+.wx-tv-plusitem.pressed .wx-tv-plusicon {
+    background: #e2e4e8;
+    border-bottom-color: #e2e4e8;
+    transform: translateY(2px);
+}
+
+.wx-tv-plusitem.pressed .wx-tv-pluslabel {
+    opacity: .55;
+}
+
+.wx-tv-plus-home {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 102px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+}
+
+.wx-tv-plus-home i {
+    display: block;
+    width: 402px;
+    height: 15px;
+    margin-top: 63px;
+    border-radius: 8px;
+    background: #111;
+}
+
+/* ---------------- 相册 ---------------- */
+.wx-tv-gallery {
+    position: absolute;
+    left: 0;
+    top: 132px;
+    width: 100%;
+    height: calc(100% - 132px);
+    z-index: 40;
+    background: #fff;
+    visibility: hidden;
+    transform: translateY(100%);
+}
+
+.wx-tv-gal-top {
+    position: relative;
+    height: 150px;
+    padding: 0 36px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.wx-tv-gal-cancel {
+    font-size: 44px;
+    color: #333;
+    width: 180px;
+    line-height: 100px;
+}
+
+.wx-tv-gal-title {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 150px;
+    line-height: 150px;
+    text-align: center;
+    font-size: 46px;
+    font-weight: 600;
+    color: #111;
+}
+
+.wx-tv-gal-send {
+    width: 200px;
+    height: 84px;
+    line-height: 84px;
+    text-align: center;
+    border-radius: 14px;
+    background: #d9d9d9;
+    color: #fff;
+    font-size: 40px;
+    font-weight: 500;
+    box-sizing: border-box;
+}
+
+.wx-tv-gal-send.ready {
+    background: #07c160;
+}
+
+.wx-tv-gal-send.pressed {
+    background: #06a552;
+    opacity: .85;
+}
+
+.wx-tv-gal-grid {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 8px 8px 0;
+    box-sizing: border-box;
+}
+
+.wx-tv-gal-cell {
+    position: relative;
+    width: 360px;
+    height: 360px;
+    margin: 0 4px 8px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ececec;
+}
+
+.wx-tv-gal-cell img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.wx-tv-gal-cell.pressed img {
+    opacity: .68;
+}
+
+.wx-tv-gal-check {
+    position: absolute;
+    right: 14px;
+    top: 14px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    background: rgba(0, 0, 0, .22);
+    box-sizing: border-box;
+    color: transparent;
+    font-size: 30px;
+    line-height: 42px;
+    text-align: center;
+    font-weight: 700;
+    font-style: normal;
+}
+
+.wx-tv-gal-cell.selected .wx-tv-gal-check {
+    background: #07c160;
+    border-color: #07c160;
+    color: #fff;
+}
+
+/* ---------------- 大图查看 ---------------- */
+.wx-tv-viewer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 50;
+    background: #000;
+    visibility: hidden;
+    opacity: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.wx-tv-view-top {
+    flex: none;
+    height: 262px;
+    padding: 120px 36px 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.wx-tv-view-back {
+    display: flex;
+    align-items: center;
+    color: #fff;
+    height: 100px;
+    padding-right: 30px;
+}
+
+.wx-tv-view-arrow {
+    font-size: 84px;
+    line-height: 1;
+    margin-right: 6px;
+    margin-top: -8px;
+}
+
+.wx-tv-view-backtxt {
+    font-size: 44px;
+    line-height: 1;
+}
+
+.wx-tv-view-back.pressed {
+    opacity: .45;
+}
+
+.wx-tv-view-more {
+    font-size: 44px;
+    color: #fff;
+    letter-spacing: 4px;
+    height: 100px;
+    line-height: 86px;
+}
+
+.wx-tv-view-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding-bottom: 140px;
+    box-sizing: border-box;
+}
+
+.wx-tv-view-img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+/* 被点击的图片气泡：短暂变暗表示按压 */
+.wechat-dialog-image.wx-tv-tap img {
+    opacity: .68;
+}
+
+.wx-tv-gal-home {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    background: #fff;
+}
+
+.wx-tv-view-home {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+}
+
+.wx-tv-view-home i {
+    background: #fff;
 }
 
 /* =====================================================================

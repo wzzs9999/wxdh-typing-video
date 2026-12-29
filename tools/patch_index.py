@@ -44,7 +44,31 @@ if 'id="tabContent3"' not in s:
 						<div class="tab-pane" id="tabContent3">
 							<div class="wx-tv-panel">
 								<div class="wx-tv-title">输入法打字动画 / 视频导出</div>
-								<p class="wx-tv-tip">按“对话设置”里的对话顺序自动演示：<b>你发送的文字消息</b>会依次弹出键盘 → 拼音逐键拼写 → 选词上屏 → 点击发送 → 收起键盘；对方的消息和其它类型消息直接出现。按键拼写完全由消息文字自动生成，无需额外配置。</p>
+								<p class="wx-tv-tip">按“对话设置”里的对话顺序自动演示：轮到你输入时弹出键盘 → 拼音逐键拼写（默认<b>连拼</b>：整词拼音连打、一次空格上屏一个词，也可切「逐字」）→ 点击发送 → 气泡出现；下一句仍是你的文字则键盘不收起直接继续打，下一句是对方则收起键盘。<br>图片消息：<b>你发的图片</b>会演示 点“+” → 功能面板 → 相册 → 点选图片 → 发送 → 图片气泡出现；<b>对方发的图片</b>出现后可按下方选项模拟点击放大查看再返回。按键拼写完全由消息文字自动生成。</p>
+								<div class="wx-tv-row">
+									<span class="wx-tv-label">拼写方式：</span>
+									<select id="wxTvMode" class="form-control wx-tv-sel">
+										<option value="word" selected>连拼（整词连打，一次空格上屏一个词）</option>
+										<option value="char">逐字（每个字按一次空格）</option>
+									</select>
+								</div>
+								<div class="wx-tv-row">
+									<span class="wx-tv-label">打字速度：</span>
+									<select id="wxTvSpeed" class="form-control wx-tv-sel">
+										<option value="0.75">慢 0.75×</option>
+										<option value="1" selected>正常 1×</option>
+										<option value="1.5">快 1.5×</option>
+										<option value="2">很快 2×</option>
+										<option value="2.5">极快 2.5×</option>
+									</select>
+								</div>
+								<div class="wx-tv-row">
+									<span class="wx-tv-label">对方图片点击放大：</span>
+									<select id="wxTvImgZoom" class="form-control wx-tv-sel">
+										<option value="1" selected>是（气泡出现后点击查看大图，再点返回）</option>
+										<option value="0">否（对方图片直接显示，不放大）</option>
+									</select>
+								</div>
 								<div class="wx-tv-row">
 									<span class="wx-tv-label">帧率：</span>
 									<select id="wxTvFps" class="form-control wx-tv-sel">
