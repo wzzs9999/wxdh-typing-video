@@ -128,7 +128,7 @@ ok(A.viewImgWhileOpen === IMG_CAT, '大图查看显示的是对方发的那张�
 ok(A.endViewerImg === '', '大图关闭后清空查看图片 (endViewerImg=' + JSON.stringify(A.endViewerImg) + ')');
 ok(B.galOpens === 1 && B.galCloses === 1, '放大=否时相册流程不受影响 (opens=' + B.galOpens + ')');
 ok(B.maxViewer === 0 && B.viewOpens === 0, '放大=否时对方图片不放大 (maxViewer=' + B.maxViewer + ')');
-ok((await page.evaluate(() => document.getElementById('wxTvSfx').value)) === 'apple-soft', '默认音效为苹果·柔和 (apple-soft)');
+ok((await page.evaluate(() => document.getElementById('wxTvSfx').value)) === 'apple-mute', '默认音效为苹果·沉闷 (apple-mute)');
 const sfxChk = await page.evaluate(() => {
   const bank = window.WxTypingVideo._sfxBank;
   const hiRatio = (a) => {
@@ -146,7 +146,7 @@ const sfxChk = await page.evaluate(() => {
   return out;
 });
 ok(sfxChk.variants.join(',') === '8/3,8/3,8/3,8/3', '四档苹果音色均已生成 (字母/空格变体 ' + sfxChk.variants.join(' ') + ')');
-ok(sfxChk.apple < sfxChk.mech * 0.5 && sfxChk['apple-soft'] < sfxChk.apple, '苹果风格按键声高频占比明显低于机械键盘，且柔和档比标准档更低频 (apple=' + (sfxChk.apple * 100).toFixed(1) + '%, soft=' + (sfxChk['apple-soft'] * 100).toFixed(1) + '%, mech=' + (sfxChk.mech * 100).toFixed(1) + '%)');
+ok(sfxChk.apple < sfxChk.mech * 0.5 && sfxChk['apple-mute'] < sfxChk['apple-soft'] && sfxChk['apple-soft'] < sfxChk.apple, '苹果风格按键声高频占比明显低于机械键盘，且档位越闷高频越低 (apple=' + (sfxChk.apple * 100).toFixed(1) + '%, soft=' + (sfxChk['apple-soft'] * 100).toFixed(1) + '%, mute=' + (sfxChk['apple-mute'] * 100).toFixed(1) + '%, mech=' + (sfxChk.mech * 100).toFixed(1) + '%)');
 
 // 1) 预览 → 中途停止
 await page.click('#wxTvPreview');
@@ -233,7 +233,7 @@ fs.mkdirSync(path.dirname(outOff), { recursive: true });
 await dl2.saveAs(outOff);
 const offTxt = fs.readFileSync(outOff).toString('latin1');
 ok(!offTxt.includes('soun') && fs.statSync(outOff).size > 5000, '关闭音效后导出无音轨 (' + fs.statSync(outOff).size + ' bytes)');
-await page.selectOption('#wxTvSfx', 'apple-soft');
+await page.selectOption('#wxTvSfx', 'apple-mute');
 s = await snap();
 ok(s.busy === null && s.dialogs.join(',') === 's1', '第二次导出后状态正常');
 ok(errs.length === 0, '无页面错误' + (errs.length ? ' -> ' + errs.join(' | ') : ''));

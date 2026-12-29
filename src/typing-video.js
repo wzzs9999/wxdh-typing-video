@@ -261,7 +261,7 @@ function synthClick(seed, opt) {
 }
 
 // 预生成几种略有差异的按键声：apple* = 苹果风格各档位，mech = 机械键盘（清脆）
-const SFX_DEFAULT = 'apple-soft';
+const SFX_DEFAULT = 'apple-mute';
 const SFX_BANK = (function () {
   const make = (fn, spacePitch, params) => {
     const letters = [], spaces = [];
