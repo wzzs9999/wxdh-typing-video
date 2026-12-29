@@ -65,7 +65,10 @@ if 'id="tabContent3"' not in s:
 								<div class="wx-tv-row">
 									<span class="wx-tv-label">打字音效：</span>
 									<select id="wxTvSfx" class="form-control wx-tv-sel">
-										<option value="apple" selected>苹果风格（默认，柔和“咚”声）</option>
+										<option value="apple">苹果·标准（最接近 iOS 原生按键声）</option>
+										<option value="apple-soft" selected>苹果·柔和（默认，比原生略闷）</option>
+										<option value="apple-mute">苹果·沉闷（更闷、更低）</option>
+										<option value="apple-deep">苹果·低沉（最闷）</option>
 										<option value="mech">机械键盘（清脆“哒”声）</option>
 										<option value="0">关（静音，导出无音轨）</option>
 									</select>

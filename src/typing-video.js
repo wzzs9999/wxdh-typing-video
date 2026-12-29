@@ -166,26 +166,38 @@ const ROWS = [
 const SFX_SR = 48000;
 const SFX_VARIANTS = 8;
 
-// 苹果 iOS 键盘风格：按 iOS 系统“正常按键”音效（keyboard_press_normal）的实测包络与频谱拟合——
-// 约 450Hz 的快速衰减主体（τ≈3.2ms）+ 330~430Hz 的慢衰减尾音（τ≈25ms，约 -20dB）+
-// 900Hz 左右的轻泛音，输出端 2.1kHz 低通；2kHz 以上几乎为零，无噪声起音，整体柔和“咚”声
+// 苹果 iOS 键盘风格：按 iOS 系统“正常按键”音效（keyboard_press_normal）的实测包络与频谱拟合。
+// 基础配方：约 450Hz 快速衰减主体（τ≈3.2ms）+ 330~430Hz 慢衰减尾音（τ≈25ms，约 -20dB）+ 900Hz 轻泛音，
+// 输出端低通、无噪声起音。下面 4 档只调整音高、泛音强度与低通截止，得到从“接近原生”到“很闷”的备选音色
+const APPLE_STYLES = {
+  // 标准：最接近 iOS 原生（频谱重心约 505Hz）
+  'apple': { f1: 451, fs1: 360, fs2: 426, f4: 900, f5: 918, A4: 0.14, A5: 0.24, Aslow: 0.16, Tslow: 24.9, fOut: 2120, peak: 0.5 },
+  // 柔和：比原生略闷（重心约 420Hz）
+  'apple-soft': { f1: 430, fs1: 335, fs2: 395, f4: 820, f5: 860, A4: 0.09, A5: 0.12, Aslow: 0.17, Tslow: 28, fOut: 1300, peak: 0.5 },
+  // 沉闷：明显更闷、更低（重心约 390Hz）
+  'apple-mute': { f1: 410, fs1: 320, fs2: 380, f4: 780, f5: 820, A4: 0.07, A5: 0.10, Aslow: 0.18, Tslow: 30, fOut: 1100, peak: 0.5 },
+  // 低沉：最闷（重心约 375Hz）
+  'apple-deep': { f1: 400, fs1: 315, fs2: 370, f4: 760, f5: 800, A4: 0.05, A5: 0.07, Aslow: 0.19, Tslow: 30, fOut: 1000, peak: 0.5 }
+};
+
 function synthClickApple(seed, opt) {
   let x = seed >>> 0;
   const rng = () => {
     x = (x * 1664525 + 1013904223) >>> 0;
     return x / 4294967296;
   };
+  const P = (opt && opt.params) || APPLE_STYLES.apple;
   const pitch = (opt && opt.pitch) || 1;
   const jit = (base, spread) => (base + (rng() - 0.5) * spread) * pitch;
-  const f1 = jit(451, 24);
-  const fs1 = jit(360, 16);
-  const fs2 = jit(426, 18);
-  const f4 = jit(900, 40);
-  const f5 = jit(918, 40);
+  const f1 = jit(P.f1, 24);
+  const fs1 = jit(P.fs1, 16);
+  const fs2 = jit(P.fs2, 18);
+  const f4 = jit(P.f4, 40);
+  const f5 = jit(P.f5, 40);
   const len = Math.round(SFX_SR * 0.16);
   const out = new Float32Array(len);
   const att = Math.round(SFX_SR * 0.00136 * (0.9 + rng() * 0.2));
-  const aOut = 1 - Math.exp((-2 * Math.PI * 2120) / SFX_SR);
+  const aOut = 1 - Math.exp((-2 * Math.PI * P.fOut) / SFX_SR);
   let y = 0, peak = 0;
   for (let i = 0; i < len; i++) {
     const t = i / SFX_SR;
@@ -193,10 +205,10 @@ function synthClickApple(seed, opt) {
     const fast = Math.sin(2 * Math.PI * f1 * t) * Math.exp(-t / 0.0032);
     const slow =
       (0.8 * Math.sin(2 * Math.PI * fs1 * t) + 0.2 * Math.sin(2 * Math.PI * fs2 * t)) *
-      Math.exp(-t / 0.0249) * 0.16;
+      Math.exp(-t / (P.Tslow / 1000)) * P.Aslow;
     const sec =
-      Math.sin(2 * Math.PI * f4 * t) * Math.exp(-t / 0.0048) * 0.14 +
-      Math.sin(2 * Math.PI * f5 * t) * Math.exp(-t / 0.006) * 0.24;
+      Math.sin(2 * Math.PI * f4 * t) * Math.exp(-t / 0.0048) * P.A4 +
+      Math.sin(2 * Math.PI * f5 * t) * Math.exp(-t / 0.006) * P.A5;
     y += aOut * (a * (fast + slow + sec) - y);
     out[i] = y;
   }
@@ -207,7 +219,7 @@ function synthClickApple(seed, opt) {
     const av = Math.abs(out[i]);
     if (av > peak) peak = av;
   }
-  const norm = peak > 0 ? 0.5 / peak : 0;
+  const norm = peak > 0 ? P.peak / peak : 0;
   for (let i = 0; i < len; i++) out[i] *= norm;
   return out;
 }
@@ -248,22 +260,25 @@ function synthClick(seed, opt) {
   return out;
 }
 
-// 预生成几种略有差异的按键声：apple = 苹果风格（默认，柔和），mech = 机械键盘（清脆）
+// 预生成几种略有差异的按键声：apple* = 苹果风格各档位，mech = 机械键盘（清脆）
+const SFX_DEFAULT = 'apple-soft';
 const SFX_BANK = (function () {
-  const make = (fn, spacePitch) => {
+  const make = (fn, spacePitch, params) => {
     const letters = [], spaces = [];
-    for (let i = 0; i < SFX_VARIANTS; i++) letters.push(fn(1000 + i * 7919, { pitch: 1 }));
-    for (let i = 0; i < 3; i++) spaces.push(fn(5000 + i * 104729, { pitch: spacePitch }));
+    for (let i = 0; i < SFX_VARIANTS; i++) letters.push(fn(1000 + i * 7919, { pitch: 1, params: params }));
+    for (let i = 0; i < 3; i++) spaces.push(fn(5000 + i * 104729, { pitch: spacePitch, params: params }));
     return { letters: letters, spaces: spaces };
   };
-  return {
-    apple: make(synthClickApple, 0.86),
-    mech: make(synthClick, 0.82)
-  };
+  const bank = {};
+  Object.keys(APPLE_STYLES).forEach((k) => {
+    bank[k] = make(synthClickApple, 0.86, APPLE_STYLES[k]);
+  });
+  bank.mech = make(synthClick, 0.82);
+  return bank;
 })();
 
 function sfxBankOf(style) {
-  return SFX_BANK[style === 'mech' ? 'mech' : 'apple'];
+  return SFX_BANK[style] || SFX_BANK[SFX_DEFAULT];
 }
 
 function sfxVariantFor(ev, idx, style) {
@@ -298,7 +313,7 @@ function renderSfxPcm(keys, totalMs, style) {
 
 // 预览用：Web Audio 播放
 function getAudioCtx(style) {
-  const key = style === 'mech' ? 'mech' : 'apple';
+  const key = SFX_BANK[style] ? style : SFX_DEFAULT;
   if (!ctx.audio) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -334,7 +349,7 @@ function getAudioCtx(style) {
 function playKeySound(ev, idx, style) {
   const ac = ctx.audio;
   if (!ac || !ctx.audioBufs) return;
-  const bank = ctx.audioBufs[style === 'mech' ? 'mech' : 'apple'];
+  const bank = ctx.audioBufs[SFX_BANK[style] ? style : SFX_DEFAULT];
   if (!bank) return;
   const list = ev.key === 'space' ? bank.spaces : bank.letters;
   const b = list[idx % list.length];
@@ -1069,10 +1084,10 @@ function getOptions() {
   const sp = byId('wxTvSpeed');
   const iz = byId('wxTvImgZoom');
   const sf = byId('wxTvSfx');
-  let sfx = 'apple';
+  let sfx = SFX_DEFAULT;
   if (sf) {
     const v = sf.value;
-    sfx = v === '0' ? '' : (v === 'mech' ? 'mech' : 'apple');
+    sfx = v === '0' ? '' : (SFX_BANK[v] ? v : SFX_DEFAULT);
   }
   return {
     mode: m ? m.value : 'word',
