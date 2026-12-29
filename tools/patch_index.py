@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""Patch index.html of wxdh: add typing-video css/js, panel tab, and phone overlay layer."""
+import io, re, sys
+
+path = 'index.html'
+s = io.open(path, encoding='utf-8').read()
+orig = s
+
+def find_div_end(html, start_idx):
+    """start_idx points at '<div' of the opening tag; return index right after its matching '</div>'."""
+    i = start_idx
+    depth = 0
+    tag_re = re.compile(r'<(/?)div\b[^>]*?(/?)>', re.I)
+    for m in tag_re.finditer(html, start_idx):
+        closing, selfclose = m.group(1), m.group(2)
+        if selfclose:
+            continue
+        if closing:
+            depth -= 1
+            if depth == 0:
+                return m.end()
+        else:
+            depth += 1
+    raise RuntimeError('no matching div')
+
+# 1) head: css + localforage
+if 'typing-video.css' not in s:
+    s = s.replace('\t<link rel="stylesheet" href="static/app/css/wallet.css">',
+                  '\t<link rel="stylesheet" href="static/app/css/wallet.css">\n\t<link rel="stylesheet" href="static/app/css/typing-video.css">', 1)
+if 'localforage.min.js' not in s:
+    s = s.replace('\t<script type="text/javascript" src="static/app/js/common.bundle.js"></script>',
+                  '\t<script type="text/javascript" src="static/app/js/localforage.min.js"></script>\n\t<script type="text/javascript" src="static/app/js/common.bundle.js"></script>', 1)
+
+# 2) tab li
+if 'tabContent3' not in s:
+    s = s.replace('<li><a data-tab href="#tabContent2">对话设置</a></li>',
+                  '<li><a data-tab href="#tabContent2">对话设置</a></li>\n\t\t\t\t\t\t<li><a data-tab href="#tabContent3">打字动画</a></li>', 1)
+
+# 3) tab pane after tabContent2 pane
+if 'id="tabContent3"' not in s:
+    m = re.search(r'<div class="tab-pane" id="tabContent2">', s)
+    end = find_div_end(s, m.start())
+    pane = u'''
+						<div class="tab-pane" id="tabContent3">
+							<div class="wx-tv-panel">
+								<div class="wx-tv-title">输入法打字动画 / 视频导出</div>
+								<p class="wx-tv-tip">按“对话设置”里的对话顺序自动演示：<b>你发送的文字消息</b>会依次弹出键盘 → 拼音逐键拼写 → 选词上屏 → 点击发送 → 收起键盘；对方的消息和其它类型消息直接出现。按键拼写完全由消息文字自动生成，无需额外配置。</p>
+								<div class="wx-tv-row">
+									<span class="wx-tv-label">帧率：</span>
+									<select id="wxTvFps" class="form-control wx-tv-sel">
+										<option value="15">15 fps（最快）</option>
+										<option value="24">24 fps</option>
+										<option value="30" selected>30 fps（流畅）</option>
+									</select>
+									<span class="wx-tv-label" style="margin-left:18px">分辨率：</span>
+									<select id="wxTvRes" class="form-control wx-tv-sel">
+										<option value="750x1624" selected>750 × 1624（推荐）</option>
+										<option value="1124x2436">1124 × 2436（高清）</option>
+									</select>
+								</div>
+								<div class="wx-tv-row wx-tv-actions">
+									<button id="wxTvPreview" class="btn btn-primary" type="button">预览动画</button>
+									<button id="wxTvExport" class="btn btn-success" type="button">导出 MP4</button>
+									<button id="wxTvStop" class="btn btn-default" type="button" disabled>停止</button>
+								</div>
+								<div class="wx-tv-progress"><div id="wxTvBar" class="wx-tv-progress-bar"></div></div>
+								<div id="wxTvStatus" class="wx-tv-status">就绪</div>
+								<div id="wxTvResult" class="wx-tv-result"></div>
+								<p class="wx-tv-note">说明：导出为逐帧渲染（html2canvas + WebCodecs），请使用新版 Chrome / Edge 打开；帧率越高、分辨率越大，导出越慢。</p>
+							</div>
+						</div>'''
+    s = s[:end] + pane + s[end:]
+
+# 4) overlay layer inside #phone (before its closing </div>)
+if 'wx-tv-layer' not in s:
+    m = re.search(r'<div id="phone" class="phone">', s)
+    end = find_div_end(s, m.start())
+    close_start = s.rfind('</div>', m.start(), end)
+    layer = '\n\t\t\t\t\t\t\t<div id="wx-tv-layer" class="wx-tv-layer"></div>\n\t\t\t\t\t\t'
+    s = s[:close_start] + layer + s[close_start:]
+
+# 5) script before </body>
+if 'typing-video.bundle.js' not in s:
+    s = s.replace('</body>', '\t<script type="text/javascript" src="static/app/js/typing-video.bundle.js"></script>\n</body>', 1)
+
+if s != orig:
+    io.open(path, 'w', encoding='utf-8', newline='').write(s)
+    print('patched index.html')
+else:
+    print('no change')

@@ -1,0 +1,416 @@
+/* =====================================================================
+   输入法打字动画 / 视频导出模块（wxdh-typing-video）
+   手机画布基准：1125 x 2436（375pt @3x）
+   ===================================================================== */
+
+.wx-tv-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 100000;
+    display: none;
+    pointer-events: none;
+    font-family: 'SF Pro', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+.phone.wx-tv-on .wx-tv-layer {
+    display: block;
+}
+
+.phone.wx-tv-on .phone-bottom {
+    visibility: hidden;
+}
+
+/* ---------------- 底部容器：输入栏 + 键盘 ---------------- */
+.wx-tv-bottombar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ---------------- 输入栏 ---------------- */
+.wx-tv-inputbar {
+    height: 167px;
+    flex: none;
+    background: #f6f6f6;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+}
+
+.wx-tv-inputbar .wechat-voice-icon {
+    flex: none;
+}
+
+.wx-tv-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 120px;
+    background: #fff;
+    border-radius: 15px;
+    margin: 0 20px;
+    padding: 0 28px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+}
+
+.wx-tv-input-inner {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    will-change: transform;
+}
+
+.wx-tv-input-txt {
+    font-size: 46px;
+    line-height: 120px;
+    color: #111;
+    white-space: pre;
+}
+
+.wx-tv-caret {
+    display: none;
+    flex: none;
+    width: 5px;
+    height: 58px;
+    margin-left: 5px;
+    border-radius: 3px;
+    background: #07c160;
+}
+
+.wx-tv-sendbtn {
+    display: none;
+    flex: none;
+    min-width: 150px;
+    height: 84px;
+    padding: 0 28px;
+    box-sizing: border-box;
+    border-radius: 14px;
+    background: #07c160;
+    color: #fff;
+    font-size: 42px;
+    line-height: 84px;
+    text-align: center;
+    font-weight: 500;
+    margin-right: 24px;
+}
+
+.wx-tv-sendbtn.show {
+    display: block;
+}
+
+.wx-tv-sendbtn.pressed {
+    background: #06a552;
+}
+
+.wx-tv-inputbar .wechat-more-icon {
+    flex: none;
+}
+
+/* ---------------- 键盘 ---------------- */
+.wx-tv-kb {
+    flex: none;
+    position: relative;
+    height: 102px;
+    overflow: hidden;
+    background: #f6f6f6;
+}
+
+.wx-tv-kb-inner {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 840px;
+    /* 132 cand + 606 keys + 102 home */
+}
+
+/* 候选栏 */
+.wx-tv-cand {
+    height: 132px;
+    background: #d2d5db;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 24px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.wx-tv-pinyin {
+    flex: none;
+    font-size: 42px;
+    color: #5d626a;
+    letter-spacing: 2px;
+}
+
+.wx-tv-pinyin.empty {
+    visibility: hidden;
+}
+
+.wx-tv-cands {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    overflow: hidden;
+}
+
+.wx-tv-canditem {
+    flex: none;
+    height: 88px;
+    line-height: 88px;
+    padding: 0 26px;
+    background: #fff;
+    border-radius: 16px;
+    font-size: 44px;
+    color: #111;
+    border-bottom: 4px solid #cfd4da;
+    box-sizing: border-box;
+}
+
+.wx-tv-canditem.first {
+    font-weight: 600;
+}
+
+/* 按键区 */
+.wx-tv-keys {
+    padding: 9px 0;
+    box-sizing: border-box;
+}
+
+.wx-tv-krow {
+    display: flex;
+    gap: 12px;
+    height: 138px;
+    margin-bottom: 12px;
+    box-sizing: border-box;
+}
+
+.wx-tv-krow:last-child {
+    margin-bottom: 0;
+}
+
+.wx-tv-krow.r1 {
+    padding: 0 12px;
+}
+
+.wx-tv-krow.r2 {
+    padding: 0 67px;
+}
+
+.wx-tv-krow.r3 {
+    padding: 0 41px;
+}
+
+.wx-tv-krow.r4 {
+    padding: 0 12px;
+}
+
+.wx-tv-key {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 138px;
+    border-radius: 14px;
+    background: #fff;
+    color: #111;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 52px;
+    line-height: 1;
+    border-bottom: 5px solid #b7bdc6;
+    box-sizing: border-box;
+}
+
+.wx-tv-key.special {
+    flex: none;
+    background: #b3b9c2;
+    border-bottom-color: #8e96a1;
+}
+
+.wx-tv-key.w2 {
+    width: 126px;
+    flex: none;
+}
+
+.wx-tv-key.w3 {
+    width: 150px;
+    flex: none;
+    font-size: 44px;
+}
+
+.wx-tv-key.w4 {
+    width: 210px;
+    flex: none;
+    font-size: 44px;
+}
+
+.wx-tv-key.pressed {
+    background: #b9c0ca;
+    border-bottom-color: #b9c0ca;
+    transform: translateY(2px);
+}
+
+.wx-tv-key.special.pressed {
+    background: #9aa2ad;
+    border-bottom-color: #9aa2ad;
+}
+
+.wx-tv-key.send {
+    background: #07c160;
+    color: #fff;
+    border-bottom-color: #059e4e;
+}
+
+.wx-tv-key.send.pressed {
+    background: #06a552;
+    border-bottom-color: #06a552;
+}
+
+/* 底部 home 指示条 */
+.wx-tv-home {
+    height: 102px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+}
+
+.wx-tv-home i {
+    display: block;
+    width: 402px;
+    height: 15px;
+    margin-top: 63px;
+    border-radius: 8px;
+    background: #111;
+}
+
+/* 按键气泡 */
+.wx-tv-popup {
+    position: absolute;
+    display: none;
+    width: 126px;
+    height: 150px;
+    border-radius: 24px;
+    background: #fff;
+    border: 2px solid #c3c9d1;
+    align-items: center;
+    justify-content: center;
+    font-size: 66px;
+    color: #111;
+    z-index: 20;
+}
+
+.wx-tv-popup:after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -16px;
+    margin-left: -14px;
+    width: 0;
+    height: 0;
+    border-left: 14px solid transparent;
+    border-right: 14px solid transparent;
+    border-top: 18px solid #fff;
+}
+
+/* =====================================================================
+   左侧面板
+   ===================================================================== */
+.wx-tv-panel {
+    padding: 6px 4px 10px;
+}
+
+.wx-tv-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 8px;
+}
+
+.wx-tv-tip {
+    font-size: 13px;
+    line-height: 1.8;
+    color: #555;
+    margin: 0 0 16px;
+}
+
+.wx-tv-tip b {
+    color: #1a73e8;
+}
+
+.wx-tv-row {
+    display: flex;
+    align-items: center;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+
+.wx-tv-label {
+    font-size: 13px;
+    color: #444;
+}
+
+.wx-tv-sel {
+    width: auto !important;
+    height: 32px;
+    padding: 2px 8px;
+    font-size: 13px;
+}
+
+.wx-tv-actions .btn {
+    margin-right: 10px;
+    padding: 6px 18px;
+    font-size: 14px;
+}
+
+.wx-tv-actions .btn[disabled] {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+.wx-tv-progress {
+    height: 10px;
+    background: #e9edf2;
+    border-radius: 6px;
+    overflow: hidden;
+    margin: 6px 0 8px;
+}
+
+.wx-tv-progress-bar {
+    height: 100%;
+    width: 0;
+    background: linear-gradient(90deg, #07c160, #34d17f);
+    border-radius: 6px;
+    transition: width .15s linear;
+}
+
+.wx-tv-status {
+    font-size: 13px;
+    color: #666;
+    min-height: 20px;
+    margin-bottom: 6px;
+}
+
+.wx-tv-result a {
+    display: inline-block;
+    font-size: 14px;
+    color: #07c160;
+    font-weight: 600;
+    text-decoration: underline;
+    margin-bottom: 6px;
+}
+
+.wx-tv-note {
+    font-size: 12px;
+    color: #999;
+    line-height: 1.7;
+    margin: 12px 0 0;
+}
