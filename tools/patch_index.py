@@ -65,7 +65,8 @@ if 'id="tabContent3"' not in s:
 								<div class="wx-tv-row">
 									<span class="wx-tv-label">打字音效：</span>
 									<select id="wxTvSfx" class="form-control wx-tv-sel">
-										<option value="1" selected>开（按键时播放“哒”声，导出带音轨）</option>
+										<option value="apple" selected>苹果风格（默认，柔和“咚”声）</option>
+										<option value="mech">机械键盘（清脆“哒”声）</option>
 										<option value="0">关（静音，导出无音轨）</option>
 									</select>
 								</div>

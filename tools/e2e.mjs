@@ -128,6 +128,21 @@ ok(A.viewImgWhileOpen === IMG_CAT, '大图查看显示的是对方发的那张�
 ok(A.endViewerImg === '', '大图关闭后清空查看图片 (endViewerImg=' + JSON.stringify(A.endViewerImg) + ')');
 ok(B.galOpens === 1 && B.galCloses === 1, '放大=否时相册流程不受影响 (opens=' + B.galOpens + ')');
 ok(B.maxViewer === 0 && B.viewOpens === 0, '放大=否时对方图片不放大 (maxViewer=' + B.maxViewer + ')');
+ok((await page.evaluate(() => document.getElementById('wxTvSfx').value)) === 'apple', '默认音效为苹果风格');
+const sfxChk = await page.evaluate(() => {
+  const bank = window.WxTypingVideo._sfxBank;
+  const hiRatio = (a) => {
+    let total = 0, hi = 0;
+    for (let f = 20; f <= 9000; f += 50) {
+      let re = 0, im = 0;
+      for (let i = 0; i < a.length; i++) { const ang = (2 * Math.PI * f * i) / 48000; re += a[i] * Math.cos(ang); im += a[i] * Math.sin(ang); }
+      const p = re * re + im * im; total += p; if (f >= 3000) hi += p;
+    }
+    return hi / total;
+  };
+  return { apple: hiRatio(bank.apple.letters[0]), mech: hiRatio(bank.mech.letters[0]) };
+});
+ok(sfxChk.apple < sfxChk.mech * 0.5, '苹果风格按键声高频占比明显低于机械键盘 (apple=' + (sfxChk.apple * 100).toFixed(1) + '%, mech=' + (sfxChk.mech * 100).toFixed(1) + '%)');
 
 // 1) 预览 → 中途停止
 await page.click('#wxTvPreview');
@@ -214,7 +229,7 @@ fs.mkdirSync(path.dirname(outOff), { recursive: true });
 await dl2.saveAs(outOff);
 const offTxt = fs.readFileSync(outOff).toString('latin1');
 ok(!offTxt.includes('soun') && fs.statSync(outOff).size > 5000, '关闭音效后导出无音轨 (' + fs.statSync(outOff).size + ' bytes)');
-await page.selectOption('#wxTvSfx', '1');
+await page.selectOption('#wxTvSfx', 'apple');
 s = await snap();
 ok(s.busy === null && s.dialogs.join(',') === 's1', '第二次导出后状态正常');
 ok(errs.length === 0, '无页面错误' + (errs.length ? ' -> ' + errs.join(' | ') : ''));

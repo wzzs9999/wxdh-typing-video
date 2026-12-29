@@ -166,6 +166,49 @@ const ROWS = [
 const SFX_SR = 48000;
 const SFX_VARIANTS = 8;
 
+// 苹果 iOS 键盘风格：柔和的“咚/嗒”——中低频主体 + 轻微下滑音高 + 低通后的短噪声，不刺耳
+function synthClickApple(seed, opt) {
+  let x = seed >>> 0;
+  const rng = () => {
+    x = (x * 1664525 + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+  const pitch = (opt && opt.pitch) || 1;
+  const f1 = (540 + rng() * 70) * pitch;   // 主音（“咚”）
+  const f2 = (1200 + rng() * 160) * pitch; // 泛音（很轻）
+  const lpF = 3200 + rng() * 400;          // 噪声低通截止，压掉尖锐的高频
+  const len = Math.round(SFX_SR * 0.08);
+  const out = new Float32Array(len);
+  const aLp = 1 - Math.exp((-2 * Math.PI * lpF) / SFX_SR);
+  const aHp = 1 - Math.exp((-2 * Math.PI * 750) / SFX_SR);
+  const att = Math.round(SFX_SR * 0.0016);
+  let lp = 0, hp = 0, peak = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / SFX_SR;
+    const n = rng() * 2 - 1;
+    lp += aLp * (n - lp);
+    hp += aHp * (lp - hp);
+    const noise = (lp - hp) * Math.exp(-t / 0.0034);
+    // 音高从略高快速滑落，形成“按下去”的手感
+    const glide = 1 + 0.16 * Math.exp(-t / 0.008);
+    const body =
+      Math.sin(2 * Math.PI * f1 * glide * t) * Math.exp(-t / 0.0155) * 0.82 +
+      Math.sin(2 * Math.PI * f2 * t) * Math.exp(-t / 0.0075) * 0.2;
+    const a = i < att ? i / att : 1;
+    const v = (body + noise * 1.35) * a;
+    out[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  // 末尾淡出，避免截断产生“咔”声
+  const fade = Math.round(SFX_SR * 0.012);
+  for (let i = 0; i < fade; i++) out[len - 1 - i] *= i / fade;
+  const norm = peak > 0 ? 0.72 / peak : 0;
+  for (let i = 0; i < len; i++) out[i] *= norm;
+  return out;
+}
+
+// 机械键盘风格：清脆的“哒”（高频带通噪声 + 低频键帽音）
 function synthClick(seed, opt) {
   let x = seed >>> 0;
   const rng = () => {
@@ -201,27 +244,38 @@ function synthClick(seed, opt) {
   return out;
 }
 
-// 预生成几种略有差异的按键声（空格用更低一点的音高）
+// 预生成几种略有差异的按键声：apple = 苹果风格（默认，柔和），mech = 机械键盘（清脆）
 const SFX_BANK = (function () {
-  const letters = [], spaces = [];
-  for (let i = 0; i < SFX_VARIANTS; i++) letters.push(synthClick(1000 + i * 7919, { pitch: 1 }));
-  for (let i = 0; i < 3; i++) spaces.push(synthClick(5000 + i * 104729, { pitch: 0.82 }));
-  return { letters: letters, spaces: spaces };
+  const make = (fn, spacePitch) => {
+    const letters = [], spaces = [];
+    for (let i = 0; i < SFX_VARIANTS; i++) letters.push(fn(1000 + i * 7919, { pitch: 1 }));
+    for (let i = 0; i < 3; i++) spaces.push(fn(5000 + i * 104729, { pitch: spacePitch }));
+    return { letters: letters, spaces: spaces };
+  };
+  return {
+    apple: make(synthClickApple, 0.86),
+    mech: make(synthClick, 0.82)
+  };
 })();
 
-function sfxVariantFor(ev, idx) {
-  if (ev.key === 'space') return SFX_BANK.spaces[idx % SFX_BANK.spaces.length];
-  return SFX_BANK.letters[idx % SFX_BANK.letters.length];
+function sfxBankOf(style) {
+  return SFX_BANK[style === 'mech' ? 'mech' : 'apple'];
+}
+
+function sfxVariantFor(ev, idx, style) {
+  const bank = sfxBankOf(style);
+  if (ev.key === 'space') return bank.spaces[idx % bank.spaces.length];
+  return bank.letters[idx % bank.letters.length];
 }
 
 // 导出用：把整段按键声按时间混成一条单声道 PCM（48kHz）
-function renderSfxPcm(keys, totalMs) {
+function renderSfxPcm(keys, totalMs, style) {
   const n = Math.max(1, Math.ceil((totalMs / 1000) * SFX_SR));
   const buf = new Float32Array(n);
   for (let i = 0; i < keys.length; i++) {
     const ev = keys[i];
     if (!ev || ev.t0 == null) continue;
-    const clip = sfxVariantFor(ev, i);
+    const clip = sfxVariantFor(ev, i, style);
     const off = Math.round((ev.t0 / 1000) * SFX_SR);
     const g = ev.key === 'space' ? 0.9 : 0.8;
     for (let j = 0; j < clip.length; j++) {
@@ -239,7 +293,8 @@ function renderSfxPcm(keys, totalMs) {
 }
 
 // 预览用：Web Audio 播放
-function getAudioCtx() {
+function getAudioCtx(style) {
+  const key = style === 'mech' ? 'mech' : 'apple';
   if (!ctx.audio) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -248,19 +303,23 @@ function getAudioCtx() {
       ctx.audioMaster = ctx.audio.createGain();
       ctx.audioMaster.gain.value = 0.9;
       ctx.audioMaster.connect(ctx.audio.destination);
-      const toBuf = (arr) => {
-        const b = ctx.audio.createBuffer(1, arr.length, SFX_SR);
-        b.getChannelData(0).set(arr);
-        return b;
-      };
-      ctx.audioBufs = {
-        letters: SFX_BANK.letters.map(toBuf),
-        spaces: SFX_BANK.spaces.map(toBuf)
-      };
+      ctx.audioBufs = {};
     } catch (e) {
       ctx.audio = null;
       return null;
     }
+  }
+  if (!ctx.audioBufs[key]) {
+    const toBuf = (arr) => {
+      const b = ctx.audio.createBuffer(1, arr.length, SFX_SR);
+      b.getChannelData(0).set(arr);
+      return b;
+    };
+    const bank = SFX_BANK[key];
+    ctx.audioBufs[key] = {
+      letters: bank.letters.map(toBuf),
+      spaces: bank.spaces.map(toBuf)
+    };
   }
   if (ctx.audio.state === 'suspended') {
     try { ctx.audio.resume(); } catch (e) { /* ignore */ }
@@ -268,11 +327,13 @@ function getAudioCtx() {
   return ctx.audio;
 }
 
-function playKeySound(ev, idx) {
+function playKeySound(ev, idx, style) {
   const ac = ctx.audio;
   if (!ac || !ctx.audioBufs) return;
-  const bank = ev.key === 'space' ? ctx.audioBufs.spaces : ctx.audioBufs.letters;
-  const b = bank[idx % bank.length];
+  const bank = ctx.audioBufs[style === 'mech' ? 'mech' : 'apple'];
+  if (!bank) return;
+  const list = ev.key === 'space' ? bank.spaces : bank.letters;
+  const b = list[idx % list.length];
   if (!b) return;
   try {
     const src = ac.createBufferSource();
@@ -1004,11 +1065,16 @@ function getOptions() {
   const sp = byId('wxTvSpeed');
   const iz = byId('wxTvImgZoom');
   const sf = byId('wxTvSfx');
+  let sfx = 'apple';
+  if (sf) {
+    const v = sf.value;
+    sfx = v === '0' ? '' : (v === 'mech' ? 'mech' : 'apple');
+  }
   return {
     mode: m ? m.value : 'word',
     speed: sp ? parseFloat(sp.value) || 1 : 1,
     imgZoom: iz ? iz.value !== '0' : true,
-    sfx: sf ? sf.value !== '0' : true
+    sfx: sfx
   };
 }
 
@@ -1077,7 +1143,7 @@ async function runPreview() {
   ctx.sfxPlayed = 0;
   const keys = tl.keys || [];
   let ki = 0;
-  const sfx = opts.sfx ? getAudioCtx() : null;
+  const sfx = opts.sfx ? getAudioCtx(opts.sfx) : null;
   setStatus('预览中… 共 ' + (tl.total / 1000).toFixed(1) + ' 秒');
   const start = performance.now();
   const loop = async () => {
@@ -1088,7 +1154,7 @@ async function runPreview() {
     const t = performance.now() - start;
     if (sfx) {
       while (ki < keys.length && keys[ki].t0 <= t) {
-        playKeySound(keys[ki], ki);
+        playKeySound(keys[ki], ki, opts.sfx);
         ki++;
       }
     }
@@ -1269,7 +1335,7 @@ async function runExport() {
   // 先把整段按键声按 1 秒一块送进音频编码器（时间戳为整秒，逐帧渲染期间并行编码）
   if (audioEncoder) {
     try {
-      const pcm = renderSfxPcm(tl.keys || [], tl.total);
+      const pcm = renderSfxPcm(tl.keys || [], tl.total, opts.sfx);
       const CHUNK = SFX_SR;
       for (let off = 0; off < pcm.length; off += CHUNK) {
         const len = Math.min(CHUNK, pcm.length - off);
@@ -1392,4 +1458,4 @@ if (document.readyState === 'loading') {
   setTimeout(boot, 80);
 }
 
-export { buildTimeline, applyState, runPreview, runExport, capturePhone as _capturePhone, ctx as _ctx };
+export { buildTimeline, applyState, runPreview, runExport, capturePhone as _capturePhone, SFX_BANK as _sfxBank, ctx as _ctx };
