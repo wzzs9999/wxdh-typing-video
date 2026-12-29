@@ -48,6 +48,7 @@ const snap = () => page.evaluate(() => {
     kbH: parseFloat(c.els.kb.style.height),
     galVis: c.els.gallery.style.visibility,
     viewVis: c.els.viewer.style.visibility,
+    sfxPlayed: c.sfxPlayed,
     status: document.getElementById('wxTvStatus').textContent,
     stopDisabled: document.getElementById('wxTvStop').disabled
   };
@@ -97,6 +98,8 @@ const tlChk = await page.evaluate(() => {
         lastVis = s.visible;
       }
     }
+    r.keys = tl.keys.length;
+    r.spaces = tl.keys.filter((k) => k.key === 'space').length;
     r.endKb = tl.stateAt(tl.total - 1).kb;
     r.endViewerImg = tl.stateAt(tl.total - 1).viewerImg;
     r.endGal = tl.stateAt(tl.total - 1).gal;
@@ -115,6 +118,7 @@ ok(A.kbAfter[6] === 0, '对方图片出现后键盘保持收起 (kb=' + A.kbAfte
 ok(A.kbAfter[7] === 0, '我发完图片后键盘保持收起 (kb=' + A.kbAfter[7] + ')');
 ok(A.kbAfter[8] === 0, '最后一句发完 → 键盘收起 (kb=' + A.kbAfter[8] + ')');
 ok(A.kbDuringGallery === 0, '相册打开期间键盘未弹起 (kb=' + A.kbDuringGallery + ')');
+ok(A.keys > 20 && A.spaces > 0, '时间轴含按键事件（供音效使用）: ' + A.keys + ' 次按键，其中空格 ' + A.spaces + ' 次');
 ok(A.endKb === 0 && A.endGal === 0 && A.endViewer === 0, '结束时键盘/相册/大图都已关闭');
 ok(A.galOpens === 1 && A.galCloses === 1, '我发送图片 → 相册打开 1 次、关闭 1 次 (' + A.galOpens + '/' + A.galCloses + ')');
 ok(A.galIdxCoffee >= 0 && A.galSel === A.galIdxCoffee, '相册中选中了要发送的图片 (选中格=' + A.galSel + ', 目标格=' + A.galIdxCoffee + ')');
@@ -131,6 +135,7 @@ await page.waitForTimeout(1300);
 let s = await snap();
 ok(s.busy === 'preview', '预览运行中');
 ok(s.kbH > 700, '键盘已弹起 (kbH=' + s.kbH + ')');
+ok(s.sfxPlayed > 0, '预览时按键音效已触发 (sfxPlayed=' + s.sfxPlayed + ')');
 await page.click('#wxTvStop');
 await page.waitForTimeout(800);
 s = await snap();
@@ -175,5 +180,42 @@ const meta = await page.evaluate(async (b64) => {
 }, b64);
 ok(meta.w === 750 && meta.h === 1624, 'MP4 分辨率 750x1624 (' + meta.w + 'x' + meta.h + ')');
 ok(Math.abs(meta.dur - A.total / 1000) < 0.35, 'MP4 时长与时间轴一致: ' + meta.dur.toFixed(2) + 's / ' + (A.total / 1000).toFixed(2) + 's' + (meta.err ? ' err=' + meta.err : ''));
+const mp4txt = fs.readFileSync(outDemo).toString('latin1');
+ok(mp4txt.includes('soun') && (mp4txt.includes('mp4a') || mp4txt.includes('Opus')), 'MP4 含音频轨 (soun=' + mp4txt.includes('soun') + ', mp4a=' + mp4txt.includes('mp4a') + ')');
+ok(/音效/.test(s.status), '导出状态包含音轨信息: ' + s.status);
+const audio = await page.evaluate(async (b64) => {
+  try {
+    const ac = new AudioContext();
+    const ab = await (await fetch('data:video/mp4;base64,' + b64)).arrayBuffer();
+    const ad = await ac.decodeAudioData(ab);
+    const ch = ad.getChannelData(0);
+    let peak = 0, loud = 0;
+    for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; if (a > 0.05) loud++; }
+    await ac.close();
+    return { dur: ad.duration, sr: ad.sampleRate, ch: ad.numberOfChannels, peak: peak, loud: loud };
+  } catch (e) { return { err: String((e && e.message) || e) }; }
+}, b64);
+ok(!audio.err && Math.abs(audio.dur - A.total / 1000) < 0.3, '音轨可解码且时长与视频一致: ' + (audio.err || audio.dur.toFixed(2) + 's / ' + (A.total / 1000).toFixed(2) + 's'));
+ok(audio.peak > 0.1 && audio.loud > 1000, '音轨含按键声 (peak=' + (audio.peak || 0).toFixed(2) + ', 有声采样=' + audio.loud + ')');
+
+// 5) 关闭音效 → 导出应无音轨（用 1 条短消息快速验证）
+await page.evaluate(async () => {
+  const vm = window.WxTypingVideo._ctx.vm;
+  vm.dialogs = [{ id: 's1', type: 'text', content: '在吗', is_me: true, user_id: 'user-1' }];
+  await new Promise((r) => vm.$nextTick(r));
+});
+await page.selectOption('#wxTvSfx', '0');
+await page.selectOption('#wxTvFps', '15');
+const dl2P = page.waitForEvent('download', { timeout: 180000 });
+await page.click('#wxTvExport');
+const dl2 = await dl2P;
+const outOff = path.resolve('shots/sfx-off.mp4');
+fs.mkdirSync(path.dirname(outOff), { recursive: true });
+await dl2.saveAs(outOff);
+const offTxt = fs.readFileSync(outOff).toString('latin1');
+ok(!offTxt.includes('soun') && fs.statSync(outOff).size > 5000, '关闭音效后导出无音轨 (' + fs.statSync(outOff).size + ' bytes)');
+await page.selectOption('#wxTvSfx', '1');
+s = await snap();
+ok(s.busy === null && s.dialogs.join(',') === 's1', '第二次导出后状态正常');
 ok(errs.length === 0, '无页面错误' + (errs.length ? ' -> ' + errs.join(' | ') : ''));
 await browser.close();

@@ -159,6 +159,133 @@ const ROWS = [
   }
 ];
 
+/* =====================================================================
+ * 打字音效：离线合成“哒”的按键声（不依赖任何音频素材）
+ *   预览：Web Audio 播放；导出：同一份 PCM 经 WebCodecs AudioEncoder 编码后写进 MP4
+ * ===================================================================== */
+const SFX_SR = 48000;
+const SFX_VARIANTS = 8;
+
+function synthClick(seed, opt) {
+  let x = seed >>> 0;
+  const rng = () => {
+    x = (x * 1664525 + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+  const pitch = (opt && opt.pitch) || 1;
+  const fc = (1900 + rng() * 700) * pitch; // 噪声带通中心频率（决定“哒”的清脆度）
+  const fb = (150 + rng() * 40) * pitch;   // 低频“键帽”音
+  const len = Math.round(SFX_SR * 0.07);
+  const out = new Float32Array(len);
+  const f = 2 * Math.sin((Math.PI * fc) / SFX_SR);
+  const q = 1 / 1.4;
+  const att = Math.round(SFX_SR * 0.0008);
+  let low = 0, band = 0, peak = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / SFX_SR;
+    const n = rng() * 2 - 1;
+    // Chamberlin 状态变量带通滤波
+    low += f * band;
+    const high = n - low - q * band;
+    band += f * high;
+    const envN = Math.exp(-t / 0.010);
+    const envB = Math.exp(-t / 0.020);
+    const a = i < att ? i / att : 1;
+    const v = (band * 0.55 * envN + Math.sin(2 * Math.PI * fb * t) * 0.5 * envB) * a;
+    out[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  const norm = peak > 0 ? 0.8 / peak : 0;
+  for (let i = 0; i < len; i++) out[i] *= norm;
+  return out;
+}
+
+// 预生成几种略有差异的按键声（空格用更低一点的音高）
+const SFX_BANK = (function () {
+  const letters = [], spaces = [];
+  for (let i = 0; i < SFX_VARIANTS; i++) letters.push(synthClick(1000 + i * 7919, { pitch: 1 }));
+  for (let i = 0; i < 3; i++) spaces.push(synthClick(5000 + i * 104729, { pitch: 0.82 }));
+  return { letters: letters, spaces: spaces };
+})();
+
+function sfxVariantFor(ev, idx) {
+  if (ev.key === 'space') return SFX_BANK.spaces[idx % SFX_BANK.spaces.length];
+  return SFX_BANK.letters[idx % SFX_BANK.letters.length];
+}
+
+// 导出用：把整段按键声按时间混成一条单声道 PCM（48kHz）
+function renderSfxPcm(keys, totalMs) {
+  const n = Math.max(1, Math.ceil((totalMs / 1000) * SFX_SR));
+  const buf = new Float32Array(n);
+  for (let i = 0; i < keys.length; i++) {
+    const ev = keys[i];
+    if (!ev || ev.t0 == null) continue;
+    const clip = sfxVariantFor(ev, i);
+    const off = Math.round((ev.t0 / 1000) * SFX_SR);
+    const g = ev.key === 'space' ? 0.9 : 0.8;
+    for (let j = 0; j < clip.length; j++) {
+      const k = off + j;
+      if (k >= n) break;
+      buf[k] += clip[j] * g;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const v = buf[i];
+    if (v > 0.98) buf[i] = 0.98;
+    else if (v < -0.98) buf[i] = -0.98;
+  }
+  return buf;
+}
+
+// 预览用：Web Audio 播放
+function getAudioCtx() {
+  if (!ctx.audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      ctx.audio = new AC();
+      ctx.audioMaster = ctx.audio.createGain();
+      ctx.audioMaster.gain.value = 0.9;
+      ctx.audioMaster.connect(ctx.audio.destination);
+      const toBuf = (arr) => {
+        const b = ctx.audio.createBuffer(1, arr.length, SFX_SR);
+        b.getChannelData(0).set(arr);
+        return b;
+      };
+      ctx.audioBufs = {
+        letters: SFX_BANK.letters.map(toBuf),
+        spaces: SFX_BANK.spaces.map(toBuf)
+      };
+    } catch (e) {
+      ctx.audio = null;
+      return null;
+    }
+  }
+  if (ctx.audio.state === 'suspended') {
+    try { ctx.audio.resume(); } catch (e) { /* ignore */ }
+  }
+  return ctx.audio;
+}
+
+function playKeySound(ev, idx) {
+  const ac = ctx.audio;
+  if (!ac || !ctx.audioBufs) return;
+  const bank = ev.key === 'space' ? ctx.audioBufs.spaces : ctx.audioBufs.letters;
+  const b = bank[idx % bank.length];
+  if (!b) return;
+  try {
+    const src = ac.createBufferSource();
+    src.buffer = b;
+    const g = ac.createGain();
+    g.gain.value = ev.key === 'space' ? 1 : 0.85;
+    src.connect(g);
+    g.connect(ctx.audioMaster);
+    src.start();
+    ctx.sfxPlayed = (ctx.sfxPlayed || 0) + 1;
+  } catch (e) { /* ignore */ }
+}
+
 /* ---------------- 运行时上下文 ---------------- */
 const ctx = {
   vm: null,
@@ -170,7 +297,11 @@ const ctx = {
   aborted: false,
   stopPreview: false,
   raf: 0,
-  last: {}
+  last: {},
+  audio: null,
+  audioMaster: null,
+  audioBufs: null,
+  sfxPlayed: 0
 };
 
 /* =====================================================================
@@ -462,7 +593,7 @@ function buildTimeline(srcDialogs, opts) {
     };
   }
 
-  return { src: src, total: total, stateAt: stateAt, galItems: galItems };
+  return { src: src, total: total, stateAt: stateAt, galItems: galItems, keys: keys };
 }
 
 function idleState() {
@@ -872,10 +1003,12 @@ function getOptions() {
   const m = byId('wxTvMode');
   const sp = byId('wxTvSpeed');
   const iz = byId('wxTvImgZoom');
+  const sf = byId('wxTvSfx');
   return {
     mode: m ? m.value : 'word',
     speed: sp ? parseFloat(sp.value) || 1 : 1,
-    imgZoom: iz ? iz.value !== '0' : true
+    imgZoom: iz ? iz.value !== '0' : true,
+    sfx: sf ? sf.value !== '0' : true
   };
 }
 
@@ -931,7 +1064,8 @@ async function finishRun() {
 
 async function runPreview() {
   if (ctx.busy) return;
-  const tl = buildTimeline(ctx.vm.dialogs, getOptions());
+  const opts = getOptions();
+  const tl = buildTimeline(ctx.vm.dialogs, opts);
   ctx.timeline = tl;
   ctx.original = ctx.vm.dialogs.slice();
   ctx.busy = 'preview';
@@ -939,6 +1073,11 @@ async function runPreview() {
   ctx.aborted = false;
   ctx.last.visible = null;
   setButtons();
+  // 打字音效：按时间轴里的按键事件逐个播放
+  ctx.sfxPlayed = 0;
+  const keys = tl.keys || [];
+  let ki = 0;
+  const sfx = opts.sfx ? getAudioCtx() : null;
   setStatus('预览中… 共 ' + (tl.total / 1000).toFixed(1) + ' 秒');
   const start = performance.now();
   const loop = async () => {
@@ -947,6 +1086,12 @@ async function runPreview() {
       return;
     }
     const t = performance.now() - start;
+    if (sfx) {
+      while (ki < keys.length && keys[ki].t0 <= t) {
+        playKeySound(keys[ki], ki);
+        ki++;
+      }
+    }
     if (t >= tl.total) {
       await finishRun();
       return;
@@ -968,6 +1113,28 @@ const CODECS = [
   { codec: 'avc1.420032', mux: 'avc', label: 'H.264' },
   { codec: 'vp09.00.10.08', mux: 'vp9', label: 'VP9' }
 ];
+
+const AUDIO_CODECS = [
+  { codec: 'mp4a.40.2', mux: 'aac', label: 'AAC' },
+  { codec: 'opus', mux: 'opus', label: 'Opus' }
+];
+
+async function pickAudioCodec() {
+  if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') return null;
+  for (let i = 0; i < AUDIO_CODECS.length; i++) {
+    const c = AUDIO_CODECS[i];
+    try {
+      const s = await AudioEncoder.isConfigSupported({
+        codec: c.codec,
+        sampleRate: SFX_SR,
+        numberOfChannels: 1,
+        bitrate: 128000
+      });
+      if (s && s.supported) return c;
+    } catch (e) { /* try next */ }
+  }
+  return null;
+}
 
 async function pickCodec(W, H, fps, bitrate) {
   if (typeof VideoEncoder === 'undefined') return null;
@@ -1042,7 +1209,8 @@ async function runExport() {
     return;
   }
 
-  const tl = buildTimeline(ctx.vm.dialogs, getOptions());
+  const opts = getOptions();
+  const tl = buildTimeline(ctx.vm.dialogs, opts);
   ctx.timeline = tl;
   ctx.original = ctx.vm.dialogs.slice();
   ctx.busy = 'export';
@@ -1052,16 +1220,41 @@ async function runExport() {
   setButtons();
   setProgress(0, '准备导出…');
 
+  // 打字音效：开启且浏览器支持音频编码时，把按键声 PCM 编成 AAC / Opus 一起封装
+  let audioInfo = opts.sfx ? await pickAudioCodec() : null;
+  let encErr = null;
+  let audioEncoder = null;
+  if (audioInfo) {
+    try {
+      audioEncoder = new AudioEncoder({
+        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+        error: (e) => { encErr = encErr || e; }
+      });
+      audioEncoder.configure({
+        codec: audioInfo.codec,
+        sampleRate: SFX_SR,
+        numberOfChannels: 1,
+        bitrate: 128000
+      });
+    } catch (e) {
+      console.error(e);
+      audioEncoder = null;
+      audioInfo = null;
+    }
+  }
+
   const total = Math.max(1, Math.ceil((tl.total / 1000) * fps));
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
     video: { codec: codecInfo.mux, width: W, height: H, frameRate: fps },
+    audio: audioInfo
+      ? { codec: audioInfo.mux, numberOfChannels: 1, sampleRate: SFX_SR }
+      : undefined,
     fastStart: 'in-memory'
   });
-  let encErr = null;
   const encoder = new VideoEncoder({
     output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => { encErr = e; }
+    error: (e) => { encErr = encErr || e; }
   });
   const encCfg = {
     codec: codecInfo.codec,
@@ -1072,6 +1265,30 @@ async function runExport() {
   };
   if (codecInfo.mux === 'avc') encCfg.avc = { format: 'avc' };
   encoder.configure(encCfg);
+
+  // 先把整段按键声按 1 秒一块送进音频编码器（时间戳为整秒，逐帧渲染期间并行编码）
+  if (audioEncoder) {
+    try {
+      const pcm = renderSfxPcm(tl.keys || [], tl.total);
+      const CHUNK = SFX_SR;
+      for (let off = 0; off < pcm.length; off += CHUNK) {
+        const len = Math.min(CHUNK, pcm.length - off);
+        const ad = new AudioData({
+          format: 'f32-planar',
+          sampleRate: SFX_SR,
+          numberOfFrames: len,
+          numberOfChannels: 1,
+          timestamp: Math.round((off / SFX_SR) * 1e6),
+          data: pcm.subarray(off, off + len)
+        });
+        audioEncoder.encode(ad);
+        ad.close();
+      }
+    } catch (e) {
+      console.error(e);
+      encErr = encErr || e;
+    }
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -1117,11 +1334,13 @@ async function runExport() {
 
     if (!aborted) {
       await encoder.flush();
+      if (audioEncoder) await audioEncoder.flush();
       if (encErr) throw encErr;
       muxer.finalize();
       const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
-      showResult(blob, W, H, fps, codecInfo.label, total);
-      setProgress(1, '导出完成：' + total + ' 帧 · ' + (blob.size / 1048576).toFixed(2) + ' MB · ' + codecInfo.label);
+      const label = codecInfo.label + (audioEncoder ? ' + ' + audioInfo.label + ' 音效' : '');
+      showResult(blob, W, H, fps, label, total);
+      setProgress(1, '导出完成：' + total + ' 帧 · ' + (blob.size / 1048576).toFixed(2) + ' MB · ' + label);
     }
   } catch (e) {
     console.error(e);
@@ -1129,6 +1348,7 @@ async function runExport() {
     setStatus('导出失败');
   } finally {
     try { if (encoder.state !== 'closed') encoder.close(); } catch (e) { /* ignore */ }
+    try { if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close(); } catch (e) { /* ignore */ }
     if (!aborted) {
       ctx.last.visible = null;
       if (ctx.vm && ctx.original) {
